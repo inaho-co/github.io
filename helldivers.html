@@ -176,7 +176,7 @@
 </div>
 
 <script>
-const VERSION = "v1.18.0";
+const VERSION = "v1.19.0";
 document.getElementById('verTag').textContent = VERSION;
 const STRAT_SLOTS = 4;
 let loadout = { primary: null, secondary: null, grenade: null, armor: null, stratagems: [null,null,null,null], booster: null };
@@ -268,11 +268,42 @@ function categoriesFor(slotType) {
   return cats;
 }
 
-let pickerState = { cat: 'すべて', q: '' };
+let pickerState = { cat: 'すべて', q: '', sort: '' };
+
+// 並び替え：damage=ダメージ大きい順 / cooldown=CT短い順 / rpm=連射速い順（値なしは末尾）
+const SORT_LABELS = { damage: 'ダメージ順', cooldown: 'CT短い順', rpm: '連射順' };
+function sortsFor(slotType) {
+  if (slotType === 'stratagem') return ['damage', 'cooldown'];
+  if (slotType === 'primary' || slotType === 'secondary') return ['damage', 'rpm'];
+  if (slotType === 'grenade') return ['damage'];
+  return [];
+}
+function sortNum(v) {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') { const n = parseFloat(v); return isNaN(n) ? null : n; }
+  return null;
+}
+function pickerItems(slotType, cat, q, sort) {
+  let items = listFor(slotType);
+  if (cat !== 'すべて') items = items.filter(i => i.category === cat);
+  if (q) items = items.filter(i => i.name.includes(q));
+  if (sort) {
+    const key = sort;
+    const dir = key === 'cooldown' ? 1 : -1;
+    items = items.map((it, i) => ({ it, i, v: sortNum(it[key]) }))
+      .sort((a, b) => {
+        if (a.v === null && b.v === null) return a.i - b.i;
+        if (a.v === null) return 1;
+        if (b.v === null) return -1;
+        return (a.v - b.v) * dir || a.i - b.i;
+      }).map(x => x.it);
+  }
+  return items;
+}
 
 function openPicker(slotType, stratIndex) {
   activePicker = { slotType, stratIndex };
-  pickerState = { cat: 'すべて', q: '' };
+  pickerState = { cat: 'すべて', q: '', sort: '' };
   renderPicker();
   document.getElementById('pickerSection').style.display = 'block';
   document.getElementById('pickerSection').scrollIntoView({behavior:'smooth', block:'start'});
@@ -303,12 +334,20 @@ function renderPicker() {
   cats.forEach(c => { html += `<button class="tab ${pickerState.cat===c?'active':''}" onclick="setPickerCat('${c}')">${c}</button>`; });
   html += `</div>`;
   html += `<input type="search" placeholder="名前で検索" value="${pickerState.q}" oninput="setPickerQuery(this.value)">`;
+  const sorts = sortsFor(slotType);
+  if (sorts.length) {
+    html += `<div class="tabbar"><span class="hint" style="align-self:center;margin:0 4px 0 0">並び替え</span>`;
+    html += `<button class="tab ${pickerState.sort===''?'active':''}" onclick="setPickerSort('')">標準</button>`;
+    sorts.forEach(s => { html += `<button class="tab ${pickerState.sort===s?'active':''}" onclick="setPickerSort('${s}')">${SORT_LABELS[s]}</button>`; });
+    html += `</div>`;
+  }
   html += `<div id="pickerList"></div>`;
   box.innerHTML = html;
   renderPickerList();
 }
 
 function setPickerCat(c) { pickerState.cat = c; renderPicker(); }
+function setPickerSort(s) { pickerState.sort = s; renderPicker(); }
 function setPickerQuery(q) { pickerState.q = q; renderPickerList(); }
 
 function fieldChips(item) {
@@ -333,9 +372,7 @@ function fieldChips(item) {
 
 function renderPickerList() {
   const { slotType, stratIndex } = activePicker;
-  let items = listFor(slotType);
-  if (pickerState.cat !== 'すべて') items = items.filter(i => i.category === pickerState.cat);
-  if (pickerState.q) items = items.filter(i => i.name.includes(pickerState.q));
+  const items = pickerItems(slotType, pickerState.cat, pickerState.q, pickerState.sort);
   const usedElsewhere = slotType === 'stratagem' ? currentStratagemNames(stratIndex) : [];
   const currentVal = slotType === 'stratagem' ? loadout.stratagems[stratIndex] : loadout[slotType];
 
@@ -361,9 +398,7 @@ function renderPickerList() {
 }
 
 function pickItem(slotType, stratIndex, idx, cat, q) {
-  let items = listFor(slotType);
-  if (cat !== 'すべて') items = items.filter(i => i.category === cat);
-  if (q) items = items.filter(i => i.name.includes(q));
+  const items = pickerItems(slotType, cat, q, pickerState.sort);
   const item = items[idx];
   if (!item) return;
   if (slotType === 'stratagem') {
